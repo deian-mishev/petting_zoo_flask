@@ -22,6 +22,40 @@ with patch.dict(os.environ, {"ENV": "DEV"}):
 
 
 class MLCheckpointIntegrationTests(unittest.TestCase):
+    def test_local_training_loads_and_saves_blob_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = str(Path(directory) / "boxing.keras")
+            weights_path = str(Path(directory) / "boxing.weights.h5")
+            model = self.new_network(PlayerType.COMPUTER)
+            target = self.new_network(PlayerType.COMPUTER)
+            target.set_weights(model.get_weights())
+            model.compile(optimizer=tf.keras.optimizers.Adam(), loss="mse")
+            model.save(model_path)
+            target.save_weights(weights_path)
+            store = BlobCheckpointStore(MemoryBlobs(CheckpointNotFound, CheckpointConflict))
+            store.bootstrap(model_path, weights_path, _validate_with_keras)
+            with patch.dict(os.environ, {"MODEL_CHECKPOINT_BACKEND": "azure_blob", "CONTAINER_APP_NAME": ""}), patch(
+                "app.services.blob_checkpoints.blob_store_from_environment", return_value=store
+            ):
+                session, agent = self.new_session(PlayerType.COMPUTER, model_path, weights_path)
+                ml_service.load_model("local", session, (52, 40, 1), 18)
+                original_generation = agent.checkpoint_generation
+                before = [weight.copy() for weight in agent.q_network.get_weights()]
+                agent.q_network.train_on_batch(np.ones((1, 52, 40, 1), dtype=np.float32),
+                                               np.ones((1, 18), dtype=np.float32))
+                self.assertTrue(any(not np.array_equal(old, new)
+                                    for old, new in zip(before, agent.q_network.get_weights())))
+                ml_service.train_model("local", session, episode_steps=123,
+                                       updates_by_agent={"first_0": 0})
+                self.assertNotEqual(agent.checkpoint_generation, original_generation)
+                restarted, restored = self.new_session(PlayerType.COMPUTER, model_path, weights_path)
+                ml_service.load_model("restart", restarted, (52, 40, 1), 18)
+                for expected, actual in zip(agent.q_network.get_weights(), restored.q_network.get_weights()):
+                    np.testing.assert_allclose(actual, expected)
+                self.assertEqual(ml_service.training_progress(restored, "boxing_v2"), {
+                    "epsilon": 0.995, "completed_episodes": 1, "environment_steps": 123})
+                self.assertFalse(Path(f"{model_path}.checkpoints").exists())
+
     def test_training_step_returns_loss_after_updating_weights(self):
         model = tf.keras.Sequential([
             tf.keras.layers.Input(shape=(2,)),
@@ -113,9 +147,9 @@ class MLCheckpointIntegrationTests(unittest.TestCase):
                 restarted, restored = self.new_session(PlayerType.COMPUTER, model_path, weights_path)
                 ml_service.load_model("restart", restarted, (52, 40, 1), 18)
                 self.assertEqual(ml_service.training_progress(restored, "boxing_v2"), {
-                    "epsilon": 0.95, "completed_episodes": 1, "environment_steps": 123})
+                    "epsilon": 0.995, "completed_episodes": 1, "environment_steps": 123})
                 ml_service.train_model("restart", restarted, episode_steps=77)
-                self.assertAlmostEqual(ml_service.training_progress(restored, "boxing_v2")["epsilon"], 0.9025)
+                self.assertAlmostEqual(ml_service.training_progress(restored, "boxing_v2")["epsilon"], 0.990025)
                 self.assertEqual(ml_service.training_progress(restored, "boxing_v2")["environment_steps"], 200)
                 self.assertEqual(restored.training_state["environments"]["other_game"]["epsilon"], 0.3)
 

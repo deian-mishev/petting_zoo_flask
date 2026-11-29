@@ -110,10 +110,16 @@ def blob_store_from_environment():
     container_name = os.getenv("MODEL_CHECKPOINT_BLOB_CONTAINER", "").strip()
     if not account_url.startswith("https://") or not container_name:
         raise ValueError("Azure Blob account URL and container must be configured")
-    from azure.identity import ManagedIdentityCredential
+    credential_type = os.getenv("MODEL_CHECKPOINT_AZURE_CREDENTIAL", "managed_identity").strip().lower()
+    if credential_type not in {"managed_identity", "azure_cli"}:
+        raise ValueError("MODEL_CHECKPOINT_AZURE_CREDENTIAL must be managed_identity or azure_cli")
+    from azure.identity import AzureCliCredential, ManagedIdentityCredential
     from azure.storage.blob import ContainerClient
-    client_id = os.getenv("MODEL_CHECKPOINT_MANAGED_IDENTITY_CLIENT_ID", "").strip()
-    credential = ManagedIdentityCredential(client_id=client_id or None)
+    if credential_type == "azure_cli":
+        credential = AzureCliCredential()
+    else:
+        client_id = os.getenv("MODEL_CHECKPOINT_MANAGED_IDENTITY_CLIENT_ID", "").strip()
+        credential = ManagedIdentityCredential(client_id=client_id or None)
     try:
         container = ContainerClient(account_url=account_url, container_name=container_name, credential=credential)
     except Exception:

@@ -9,7 +9,7 @@ import tempfile
 import threading
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -368,6 +368,39 @@ class BlobCheckpointTests(unittest.TestCase):
         with patch.dict(os.environ, {"MODEL_CHECKPOINT_BACKEND": "misspelled"}):
             with self.assertRaises(ValueError), local_functions["load_model_checkpoint"](self.model, self.weights):
                 pass
+
+    def test_blob_credential_selection(self):
+        azure = types.ModuleType("azure")
+        identity = types.ModuleType("azure.identity")
+        storage = types.ModuleType("azure.storage")
+        storage_blob = types.ModuleType("azure.storage.blob")
+        identity.ManagedIdentityCredential = Mock()
+        identity.AzureCliCredential = Mock()
+        storage_blob.ContainerClient = Mock()
+        modules = {"azure": azure, "azure.identity": identity,
+                   "azure.storage": storage, "azure.storage.blob": storage_blob}
+        config = {"MODEL_CHECKPOINT_BLOB_ACCOUNT_URL": "https://example.blob.core.windows.net",
+                  "MODEL_CHECKPOINT_BLOB_CONTAINER": "models",
+                  "MODEL_CHECKPOINT_MANAGED_IDENTITY_CLIENT_ID": "identity-id"}
+        with patch.dict(sys.modules, modules), patch.dict(os.environ, config, clear=True):
+            with blob["blob_store_from_environment"]():
+                pass
+            identity.ManagedIdentityCredential.assert_called_once_with(client_id="identity-id")
+            storage_blob.ContainerClient.assert_called_with(
+                account_url=config["MODEL_CHECKPOINT_BLOB_ACCOUNT_URL"], container_name="models",
+                credential=identity.ManagedIdentityCredential.return_value)
+
+            os.environ["MODEL_CHECKPOINT_AZURE_CREDENTIAL"] = "azure_cli"
+            with blob["blob_store_from_environment"]():
+                pass
+            identity.AzureCliCredential.assert_called_once_with()
+            storage_blob.ContainerClient.assert_called_with(
+                account_url=config["MODEL_CHECKPOINT_BLOB_ACCOUNT_URL"], container_name="models",
+                credential=identity.AzureCliCredential.return_value)
+
+            os.environ["MODEL_CHECKPOINT_AZURE_CREDENTIAL"] = "invalid"
+            with self.assertRaisesRegex(ValueError, "MODEL_CHECKPOINT_AZURE_CREDENTIAL"):
+                blob["blob_store_from_environment"]()
 
     def test_cli_bootstrap_requires_writers_stopped_confirmation(self):
         with patch.object(sys, "argv", ["checkpoints", "bootstrap", self.model, self.weights]):

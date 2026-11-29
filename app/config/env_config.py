@@ -26,7 +26,7 @@ _epsilon_override = os.getenv("EPSILON_OVERRIDE", "").strip()
 EPSILON_OVERRIDE = float(_epsilon_override) if _epsilon_override else None
 if EPSILON_OVERRIDE is not None and not 0 <= EPSILON_OVERRIDE <= 1:
     raise ValueError("EPSILON_OVERRIDE must be between 0 and 1")
-E_DECAY = 0.95            # e-decay rate for the e-greedy policy.
+E_DECAY = 0.995           # epsilon multiplier after a successful checkpoint save.
 E_GROW = 1.001            # e-grow rate for the e-greedy policy.
 E_MIN = 0.01              # minimum ε value for the e-greedy policy.
 E_MAX = 1.0               # max ε value for the e-greedy policy.

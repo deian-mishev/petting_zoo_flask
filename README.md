@@ -109,7 +109,7 @@ Update:  w_target = τ × w + (1 - τ) × w_target   (soft update)
 | `MINIBATCH_SIZE`    | `128`    | Experience replay batch size           |
 | `MEMORY_SIZE`       | `10 000` | Max experiences per agent buffer       |
 | `EPSILON`           | `1.0`    | Initial exploration rate               |
-| `E_DECAY`           | `0.95`   | Epsilon decay multiplier per step      |
+| `E_DECAY`           | `0.995`  | Epsilon multiplier per checkpoint save |
 | `E_MIN`             | `0.01`   | Minimum exploration floor              |
 | `REWARD_POS_FACTOR` | `5`      | Multiplier applied to positive rewards |
 | `REWARD_NEG_FACTO`  | `3`      | Multiplier applied to negative rewards |
@@ -378,6 +378,58 @@ ATTARI_PRO_WEIGHTS_PATH=./resources/models/keras/atari_pro.weights.h5
 
 The `/app/resources/...` paths used inside containers do not apply to a host-run
 Flask app. Restart Flask after changing `.env` so the model paths are reloaded.
+
+### Train locally using Azure Blob checkpoints
+
+Stop the Azure app revisions and any other training writers before starting this
+workflow. Run these commands from the project root in Linux/WSL, with the Conda
+or Python environment that has the project dependencies activated. Azure CLI
+must be installed in that same environment and signed in as an identity with Blob
+read, write and delete permissions, such as Storage Blob Data Contributor:
+
+```sh
+az login
+# If needed:
+az account set --subscription '<subscription-id>'
+
+export MODEL_CHECKPOINT_BACKEND=azure_blob
+export MODEL_CHECKPOINT_AZURE_CREDENTIAL=azure_cli
+export MODEL_CHECKPOINT_BLOB_ACCOUNT_URL='https://<account>.blob.core.windows.net'
+export MODEL_CHECKPOINT_BLOB_CONTAINER='<container>'
+```
+
+Replace the placeholders with the deployed account and container. Check the
+regular Boxing checkpoint before training:
+
+```sh
+python -m app.services.blob_checkpoints status ./resources/models/keras/boxing_v2.keras
+```
+
+Confirm that `current` identifies the expected version. If the manifest is
+missing or `current` is null, resolve that before training. Model paths identify
+Blob checkpoints. The configured model path for each game must match the path
+used by the Azure app after normalization. For Atari Pro, set `ATTARI_PRO_MODEL`
+and `ATTARI_PRO_WEIGHTS_PATH` to the deployed values even if those paths are not
+local files, then check its status using the deployed `ATTARI_PRO_MODEL` value.
+
+Start local Keycloak and wait for its realm to become ready:
+
+```sh
+docker compose -f local_test/docker-compose.yml up -d keycloak
+```
+
+Start Flask in the same terminal, keeping the Azure variables exported above:
+
+```sh
+env -u CONTAINER_APP_NAME \
+  ENV=DEV FLASK_KEY=local-training-key FLASK_RUN_PORT=5001 MONGO_ENABLED=false \
+  INACTIVITY_TO=0 \
+  EPSILON_OVERRIDE= \
+  OAUTH2_SERVER_URL=http://localhost:8080 OAUTH2_REALM=petting-zoo \
+  OAUTH2_CLIENT_ID=petting-zoo-client OAUTH2_CLIENT_SECRET=dev-secret-change-in-prod \
+  OAUTH2_POST_LOGOUT_REDIRECT_URI= \
+  python run.py
+```
 
 To preview the standalone landing page as well, use a second terminal:
 

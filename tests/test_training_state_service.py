@@ -39,7 +39,7 @@ class TrainingStateServiceTests(unittest.TestCase):
             "cv2": module(), "numpy": module(ndarray=object),
             "tensorflow": module(function=identity_function, random=Mock()),
             "app": module(app=SimpleNamespace(logger=Mock())),
-            "app.config.env_config": module(SEED=0, EPSILON=1.0, EPSILON_OVERRIDE=None, E_MIN=.01, E_DECAY=.95,
+            "app.config.env_config": module(SEED=0, EPSILON=1.0, EPSILON_OVERRIDE=None, E_MIN=.01, E_DECAY=.995,
                 MINIBATCH_SIZE=128, TRANSITIONS_PER_UPDATE=64, MAX_UPDATES_PER_PLAYER=50),
             "app.config.ml_env_config": module(ATTARI_PRO_MODEL_HEADS={}),
             "app.config.session_state": module(SessionState=object),
@@ -73,7 +73,7 @@ class TrainingStateServiceTests(unittest.TestCase):
         self.save.assert_called_once()
         self.assertIs(self.agent.training_state, second.training_state)
         self.assertEqual(self.service.training_progress(self.agent, "boxing_v2"), {
-            "epsilon": .95, "completed_episodes": 1, "environment_steps": 25})
+            "epsilon": .995, "completed_episodes": 1, "environment_steps": 25})
         self.assertEqual(self.agent.training_state["environments"]["pong"]["epsilon"], .2)
         self.assertEqual(self.agent.checkpoint_generation, "new")
 
@@ -93,7 +93,7 @@ class TrainingStateServiceTests(unittest.TestCase):
             "epsilon": .4, "completed_episodes": 10, "environment_steps": 200}
         self.service.train_model("test", self.session, episode_steps=25)
         self.assertEqual(self.service.training_progress(self.agent, "boxing_v2"), {
-            "epsilon": .38, "completed_episodes": 11, "environment_steps": 225})
+            "epsilon": .398, "completed_episodes": 11, "environment_steps": 225})
 
     def test_loading_shares_networks_and_does_not_take_optimizer_step(self):
         from contextlib import contextmanager
@@ -142,14 +142,14 @@ class TrainingStateServiceTests(unittest.TestCase):
             self.service.train_model("test", self.session, episode_steps=25)
             saved = copy.deepcopy(self.save.call_args.kwargs["training_state"])
 
-        self.assertAlmostEqual(saved["environments"]["boxing_v2"]["epsilon"], .285)
+        self.assertAlmostEqual(saved["environments"]["boxing_v2"]["epsilon"], .2985)
         self.assertEqual(saved["environments"]["pong"], state["environments"]["pong"])
         with patch.dict(self.service.load_model.__globals__, {
             "load_model_checkpoint": checkpoint, "load_training_state": Mock(return_value=saved),
             "EPSILON_OVERRIDE": None,
         }):
             self.service.load_model("test", self.session, (52, 40, 1), 18)
-            self.assertAlmostEqual(self.service.training_progress(self.agent, "boxing_v2")["epsilon"], .285)
+            self.assertAlmostEqual(self.service.training_progress(self.agent, "boxing_v2")["epsilon"], .2985)
 
 
 class RunnerCheckpointFailureTests(unittest.TestCase):
